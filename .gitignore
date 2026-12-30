@@ -1,0 +1,21 @@
+node_modules/
+.expo/
+dist/
+.env
+.env.local
+.env.*.local
+
+.local/
+dist/
+
+# Local files and signed artifacts
+.DS_Store
+outputs/
+*.apk
+*.ipa
+*.p8
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+credentials.json
