@@ -1,10 +1,13 @@
 import {BoatDetails} from './src/BoatDetails';
 import {filterParams} from './src/BoatFilters';
 import * as SecureStore from 'expo-secure-store';
-import { Account, Fleet, Administration } from './src/Extras';
+import { Account } from './src/Extras';
+import {ManagerFleet} from './src/ManagerFleet';
+import {ManagerBookings,ManagerReservation} from './src/ManagerBookings';
+import {ManagerCatalog} from './src/ManagerCatalog';
 import { GoogleLogin } from './src/GoogleLogin';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Modal, Pressable, BackHandler, KeyboardAvoidingView, Platform, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
+import { AppState, Modal, Pressable, BackHandler, KeyboardAvoidingView, Platform, StyleSheet, Image, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Discovery, Results, Trips, FeaturedBoats } from './src/Discovery';
@@ -18,7 +21,7 @@ const configuredOrigin = (process.env.EXPO_PUBLIC_API_URL ||
   'http://api.geltatil.com').replace(/\/+$/, '');
 const browserHost=(globalThis as {location?:{hostname:string}}).location?.hostname;
 const apiOrigin=Platform.OS==='web'&&browserHost&&/^http:\/\/(localhost|127\.|192\.168\.|10\.)/.test(configuredOrigin)?configuredOrigin.replace(/^(http:\/\/)[^:/]+/,'$1'+browserHost):configuredOrigin;
-type Screen = 'boatDetail'|'home'|'filters'|'results'|'signin'|'review'|'trips'|'plans'|'plan'|'account'|'notifications'|'fleet'|'admin';
+type Screen = 'boatDetail'|'home'|'filters'|'results'|'signin'|'review'|'trips'|'plans'|'plan'|'account'|'notifications'|'fleet'|'admin'|'incoming'|'customerReservation';
 const initialSearch: Search = { location:'', start:'', end:'', guests:2 };
 
 function MobileApp() {
@@ -26,6 +29,7 @@ function MobileApp() {
   const t=(tr:string,en:string)=>english?en:tr;
   const [screen,setScreen]=useState<Screen>('home');
   const [session,setSession]=useState<Session|null>(null);
+  const manager=!!session&&['SuperAdmin','BoatOwner'].includes(session.user.role);
   const currentSession=useRef<Session|null>(null);
   const inFlight=useRef(false);
   const scroll=useRef<ScrollViewInstance>(null);
@@ -62,7 +66,7 @@ function MobileApp() {
 
   function updateSession(next:Session|null) {
     currentSession.current=next;setSession(next);void storeSession(next).catch(()=>setNotice(t('Oturum bu cihazda saklanamadı.','Session could not be saved on this device.')));
-    if(!next){setBookings([]);setPlans([]);setDetails(null);setProfile(null);setNotifications({items:[],unreadCount:0});setCartCount(0);}
+    if(!next){setBookings([]);setPlans([]);setDetails(null);setProfile(null);setNotifications({items:[],unreadCount:0});setCartCount(0);setFleet([]);setManagedUsers([]);}
   }
 
   const refreshing=useRef<Promise<Session>|null>(null);
@@ -147,7 +151,7 @@ function MobileApp() {
     await refreshLocations();rememberBoats(await api<Boat[]>('/boats'));setFeatured(await api<FeaturedBoat[]>('/boats/featured'));
     try {
       const raw=Platform.OS==='web'?sessionStorage.getItem('boatvacation-mobile'):await SecureStore.getItemAsync('boatvacation-mobile');
-      if(raw){const saved=JSON.parse(raw) as Session;updateSession(saved);await refreshTrips();}
+      if(raw){const saved=JSON.parse(raw) as Session;updateSession(saved);if(['BoatOwner','SuperAdmin'].includes(saved.user.role)){navigate('incoming');await refreshManagement();}else await refreshTrips();}
     }catch{updateSession(null);}
   });},[]);
   useEffect(()=>{scroll.current?.scrollTo({y:0,animated:false});},[screen]);
@@ -160,14 +164,14 @@ function MobileApp() {
         case 'filters':setScreen('results');break;
         case 'plan':setScreen('plans');break;
         case 'home':return false;
-        default:setScreen('home');
+        default:setScreen(manager?'incoming':'home');
       }
       return true;
     });
     return ()=>back.remove();
-  },[screen,busy,reservation]);
+  },[screen,busy,reservation,manager]);
 
-  function navigate(next:Screen) {setError('');setNotice('');setScreen(next);}
+  function navigate(next:Screen) {setError('');setNotice('');const role=currentSession.current?.user.role;setScreen(['BoatOwner','SuperAdmin'].includes(role??'')&&['home','results','filters','boatDetail','review','trips','plans','plan'].includes(next)?'incoming':next);}
   function search(next:Search) {
     void run(async()=>{
       const params=new URLSearchParams({start:next.start,end:next.end,guests:String(next.guests)});
@@ -185,7 +189,7 @@ function MobileApp() {
     void run(async()=>{
       if(register&&(password.length<8||password!==confirm))throw Error(t('Şifre en az 8 karakter olmalı ve tekrarıyla eşleşmeli.','Use at least 8 characters and matching passwords.'));
       const next=await api<Session>('/auth/'+(register?'register':'login'),'POST',{email:email.trim(),password,name:name.trim(),role});
-      updateSession(next);setProfile(next.user);setPassword('');setConfirm('');await refreshTrips();navigate(reservation?'review':'home');
+      updateSession(next);setProfile(next.user);setPassword('');setConfirm('');if(['BoatOwner','SuperAdmin'].includes(next.user.role)){setReservation(null);navigate('incoming');await refreshManagement();}else{await refreshTrips();navigate(reservation?'review':'home');}
     });
   }
   function reserve() {
@@ -230,7 +234,7 @@ function MobileApp() {
     if(next==='account')setProfile(await api<Profile>('/auth/me'));
     if(next==='trips'){await refreshTrips();rememberBoats(await api<Boat[]>('/boats'));}
     if(next==='notifications')setNotifications(await api<Notifications>('/notifications'));
-    if(next==='fleet'||next==='admin')await refreshManagement();
+    if(['fleet','admin','incoming','customerReservation'].includes(next))await refreshManagement();
   });}
   async function sharedPlan(id:string){
     const available=await api<Plan[]>('/plans');const plan=available.find(p=>p.id===id);
@@ -252,7 +256,7 @@ function MobileApp() {
   });if(opened)setCartRequest(n=>n+1);}
   const latest=useRef({screen,details,api});latest.current={screen,details,api};
   useEffect(()=>{
-    if(!session)return;
+    if(!session||manager)return;
     let active=true,pending=false;
     async function poll(){
       if(pending||inFlight.current)return;pending=true;
@@ -272,9 +276,9 @@ function MobileApp() {
 
   return <SafeAreaView style={ui.root}>
     <StatusBar style="dark"/>
-    <View style={ui.header}><Text style={[ui.logo,{fontSize:17,flexShrink:1}]}>◒ GelTatil</Text>
+    <View style={ui.header}><View style={{flexDirection:'row',alignItems:'center',gap:7,flexShrink:1}}><Image source={require('./assets/geltatil-icon.jpg')} accessibilityLabel="GelTatil ikonu" style={{width:36,height:36,borderRadius:9}} resizeMode="contain"/><Text style={[ui.logo,{fontSize:20,flexShrink:1}]}>Gel<Text style={{color:'#007f83'}}>Tatil</Text></Text></View>
       <View style={[ui.row,{justifyContent:'flex-end',gap:5,flexWrap:'nowrap'}]}>
-        {session?<><Button compact label={'🔔'+(notifications.unreadCount?' '+notifications.unreadCount:'')} kind="secondary" disabled={busy} onPress={()=>menuNavigate('notifications')}/>
+        {session?<>{!manager&&<Button compact label={'🔔'+(notifications.unreadCount?' '+notifications.unreadCount:'')} kind="secondary" disabled={busy} onPress={()=>menuNavigate('notifications')}/>}
 
         <Text style={[ui.label,{color:'#007f83'}]}>{profile?.code||session.user.code}</Text></>:<Button compact label={t('Giriş / Üye ol','Sign in / Sign up')} kind="secondary" onPress={()=>{setRegister(false);navigate('signin');}}/>}
       </View>
@@ -282,10 +286,10 @@ function MobileApp() {
     <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={()=>setMenuOpen(false)}>
       <Pressable style={{flex:1,backgroundColor:'#102b4e55',justifyContent:'flex-start',padding:24,paddingTop:70}} onPress={()=>setMenuOpen(false)}>
         <Card><Text style={ui.heading}>{profile?.name} · {profile?.code}</Text>
-        <Button label={t('Tekne kirala','Explore boats')} kind="secondary" onPress={()=>{setMenuOpen(false);navigate('home');}}/>
+        {!manager&&<Button label={t('Tekne kirala','Explore boats')} kind="secondary" onPress={()=>{setMenuOpen(false);navigate('home');}}/>}
         <Button label={t('Hesabım','Account')} kind="secondary" onPress={()=>menuNavigate('account')}/>
-        <Button label={t('Rezervasyonlar','Bookings')} kind="secondary" onPress={()=>menuNavigate('trips')}/>
-        {session?.user.role!=='Guest'&&<Button label={t('Tekne yönetimi','Manage boats')} kind="secondary" onPress={()=>menuNavigate('fleet')}/>}
+        <Button label={manager?'Gelen rezervasyonlar':t('Rezervasyonlar','Bookings')} kind="secondary" onPress={()=>menuNavigate(manager?'incoming':'trips')}/>
+        {manager&&<Button label={t('Tekne yönetimi','Manage boats')} kind="secondary" onPress={()=>menuNavigate('fleet')}/>}
         {session?.user.role==='SuperAdmin'&&<Button label={t('Yönetim','Administration')} kind="secondary" onPress={()=>menuNavigate('admin')}/>}
         <Button label={english?'Türkçe':'English'} kind="text" onPress={()=>setEnglish(v=>!v)}/>
         <Button label={t('Çıkış','Sign out')} kind="text" onPress={()=>void run(async()=>{await api('/auth/logout','POST',{refreshToken:session?.refreshToken});updateSession(null);setMenuOpen(false);navigate('home');})}/>
@@ -311,7 +315,7 @@ function MobileApp() {
           <Field label={t('E-posta','Email')} value={email} onChangeText={setEmail} keyboardType="email-address" autoComplete="email" autoCapitalize="none"/>
           <Field label={t('Şifre','Password')} value={password} onChangeText={setPassword} secureTextEntry autoComplete={register?'new-password':'current-password'}/>
           {register&&<><Field label={t('Şifre tekrar','Confirm password')} value={confirm} onChangeText={setConfirm} secureTextEntry/><View style={ui.row}><Button label={t('Misafir','Guest')} kind={role==='Guest'?'primary':'secondary'} onPress={()=>setRole('Guest')}/><Button label={t('Tekne sahibi','Boat owner')} kind={role==='BoatOwner'?'primary':'secondary'} onPress={()=>setRole('BoatOwner')}/></View></>}
-          <GoogleLogin api={api} run={run} role={register?role:'Guest'} t={t} success={next=>{updateSession(next);setProfile(next.user);navigate(reservation?'review':'home');void refreshTrips().catch(()=>{});}}/>
+          <GoogleLogin api={api} run={run} role={register?role:'Guest'} t={t} success={next=>{updateSession(next);setProfile(next.user);if(['BoatOwner','SuperAdmin'].includes(next.user.role)){setReservation(null);navigate('incoming');void refreshManagement().catch(e=>setError(e.message));}else{navigate(reservation?'review':'home');void refreshTrips().catch(()=>{});}}}/>
           <Button label={register?t('Kayıt ol','Register'):t('Giriş yap','Sign in')} disabled={busy||!email.trim()||!password||(register&&!name.trim())} onPress={signIn}/>
           <Button kind="text" label={register?t('Zaten hesabım var','I already have an account'):t('Yeni hesap oluştur','Create an account')} disabled={busy} onPress={()=>setRegister(value=>!value)}/>
           <Button kind="text" label={t('Geri dön','Go back')} disabled={busy} onPress={()=>{navigate(reservation&&detailBoat?'boatDetail':reservation?'results':'home');setReservation(null);}}/>
@@ -342,21 +346,38 @@ function MobileApp() {
         {session&&screen==='plan'&&details&&<Planner onNavigate={()=>scroll.current?.scrollTo({y:0,animated:false})} key={details.plan.id} details={details} recipes={recipes} english={english} busy={busy} t={t} api={api}
           userId={session.user.id} cartRequest={cartRequest} onCount={setCartCount} run={run} reload={()=>loadPlan(details.plan.id,details.booking)} close={()=>navigate('trips')}/>}
         {session&&screen==='account'&&profile&&<Account onProfile={setProfile} profile={profile} api={api} run={run} busy={busy} t={t}/>}
-        {session&&screen==='fleet'&&<Fleet boats={fleet} recipes={recipes} api={api} run={run} refresh={refreshManagement} busy={busy} t={t}/>}
-        {session&&screen==='admin'&&<Administration users={managedUsers} userId={session.user.id} api={api} run={run} refresh={refreshManagement} busy={busy} t={t}/>}
+        {manager&&screen==='fleet'&&<ManagerFleet boats={fleet} recipes={recipes} api={api} refresh={refreshManagement} busy={busy} t={t}/>}
+        {manager&&screen==='incoming'&&<ManagerBookings api={api} boats={fleet} t={t}/>}
+        {manager&&screen==='customerReservation'&&<ManagerReservation api={api} boats={fleet} t={t}/>}
+        {session?.user.role==='SuperAdmin'&&screen==='admin'&&<ManagerCatalog api={api} refresh={refreshManagement} users={managedUsers} userId={session.user.id} t={t}/>}
         {session&&screen==='notifications'&&<><Text style={ui.title}>{t('Bildirimler','Notifications')}</Text>{!notifications.items.length&&<Message>{t('Henüz bildirim yok.','No notifications yet.')}</Message>}{notifications.items.map(invite=><Card key={invite.id}><Text style={ui.heading}>{invite.senderName} · {invite.senderCode}</Text><Text style={ui.body}>{invite.boatName} · {invite.start} → {invite.end}</Text><Text style={ui.muted}>{t('Rezervasyonu görüntüleyebilir, yemek ekleyebilir ve kendi eklediklerini çıkarabilirsin.','View the booking, add dishes and remove your own additions.')}</Text>{invite.status==='Pending'?<><Button label={t('Kabul et ve planı aç','Accept and open plan')} disabled={busy} onPress={()=>void run(async()=>{await api('/notifications/'+invite.id+'/accept','POST',{});await sharedPlan(invite.planId);setNotifications(await api('/notifications'));})}/><Button kind="text" label={t('Reddet','Decline')} disabled={busy} onPress={()=>void run(async()=>{await api('/notifications/'+invite.id+'/decline','POST',{});setNotifications(await api('/notifications'));})}/></>:invite.status==='Accepted'?<Button label={t('Yemek planını aç','Open meal plan')} disabled={busy} onPress={()=>void run(()=>sharedPlan(invite.planId))}/>:<Text style={ui.muted}>{invite.status==='Revoked'?t('Paylaşım kapatıldı','Access revoked'):t('Reddedildi','Declined')}</Text>}</Card>)}</>}
         <Text style={ui.muted}>{t('GelTatil · Demo rezervasyon ve market','GelTatil · Demo reservations and groceries')}</Text>
       </ScrollView>
     </KeyboardAvoidingView>
-    <View style={{flexDirection:'row',backgroundColor:'#fff',borderTopWidth:1,borderColor:'#dce9ef',paddingTop:7,paddingBottom:7}}>
-      {[
+    <View style={navigationStyles.bar}>
+      {(manager?[
+        {key:'incoming',icon:'▤',label:'Gelen Rezervasyonlar',action:()=>menuNavigate('incoming'),active:screen==='incoming'},
+        {key:'fleet',icon:'⚓',label:'Tekne Yönetimi',action:()=>menuNavigate('fleet'),active:screen==='fleet'},
+        {key:'customerReservation',icon:'＋',label:'Müşteri için Rezervasyon',action:()=>menuNavigate('customerReservation'),active:screen==='customerReservation'},
+        {key:'account',icon:'♙',label:'Hesabım',action:()=>setMenuOpen(true),active:['account','admin'].includes(screen)}
+      ]:[
         {key:'home',icon:'⌂',label:t('Ana sayfa','Home'),action:()=>navigate('home'),active:['home','results','filters'].includes(screen)},
         {key:'trips',icon:'▤',label:t('Rezervasyonlar','Bookings'),action:()=>session?menuNavigate('trips'):navigate('signin'),active:['trips','plans','plan'].includes(screen)},
         {key:'cart',icon:'🛒',label:t('Sepet','Cart')+(cartCount?' · '+cartCount:''),action:()=>session?void globalCart():navigate('signin'),active:false},
         {key:'account',icon:'♙',label:session?t('Hesabım','Account'):t('Giriş yap','Sign in'),action:()=>session?setMenuOpen(true):navigate('signin'),active:['account','fleet','admin','signin'].includes(screen)}
-      ].map(item=><Pressable key={item.key} accessibilityRole="tab" accessibilityState={{selected:item.active,disabled:busy}} accessibilityLabel={item.label} disabled={busy} onPress={item.action} style={{flex:1,alignItems:'center',justifyContent:'center',minHeight:52,gap:3,opacity:busy?.5:1}}><Text style={{fontSize:23,color:item.active?'#007f83':'#5c7188'}}>{item.icon}</Text><Text style={{fontSize:10,fontWeight:item.active?'800':'500',color:item.active?'#007f83':'#5c7188'}}>{item.label}</Text></Pressable>)}
+      ]).map(item=><Pressable key={item.key} accessibilityRole="tab" accessibilityState={{selected:item.active,disabled:busy}} aria-selected={item.active} accessibilityLabel={item.label} disabled={busy} onPress={item.action} style={[navigationStyles.item,busy&&{opacity:.5}]}><View style={[navigationStyles.iconBox,item.active&&navigationStyles.activeIcon]}><Text style={[navigationStyles.icon,item.active&&navigationStyles.activeText]}>{item.icon}</Text></View><Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.3} style={[navigationStyles.label,item.active&&navigationStyles.activeText]}>{manager?({incoming:'Gelen\nrezervasyon',fleet:'Tekne\nyönetimi',customerReservation:'Rezervasyon\noluştur',account:'Hesabım'} as Record<string,string>)[item.key]:item.label}</Text></Pressable>)}
     </View>
   </SafeAreaView>;
 }
 
 export default function App(){return <SafeAreaProvider><MobileApp/></SafeAreaProvider>;}
+
+const navigationStyles=StyleSheet.create({
+ bar:{flexDirection:'row',alignItems:'stretch',backgroundColor:'#fff',borderTopWidth:1,borderColor:'#dce9ef',paddingHorizontal:8,paddingTop:8,paddingBottom:6,flexShrink:0},
+ item:{flex:1,flexBasis:0,minWidth:0,alignItems:'center',justifyContent:'flex-start',paddingHorizontal:2,gap:4,minHeight:72},
+ iconBox:{height:30,width:48,borderRadius:15,alignItems:'center',justifyContent:'center'},
+ activeIcon:{backgroundColor:'#e3f8f7'},
+ icon:{fontSize:22,lineHeight:28,textAlign:'center',color:'#5c7188'},
+ label:{fontSize:11,lineHeight:14,minHeight:28,textAlign:'center',width:'100%',fontWeight:'600',color:'#5c7188'},
+ activeText:{color:'#007f83',fontWeight:'800'}
+});

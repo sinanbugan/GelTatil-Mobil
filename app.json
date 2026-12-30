@@ -2,7 +2,7 @@
   "expo": {
     "name": "GelTatil",
     "slug": "boatvacation",
-    "version": "1.1.2",
+    "version": "1.1.4",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "ios": {
@@ -23,7 +23,7 @@
     },
     "android": {
       "package": "com.boatvacation.app",
-      "versionCode": 3
+      "versionCode": 5
     },
     "scheme": "boatvacation",
     "plugins": [

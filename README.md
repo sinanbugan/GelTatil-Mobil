@@ -1,4 +1,4 @@
-# GelTatil Mobil
+# BoatVacation Mobile
 
 Expo / React Native uygulaması; turkuaz ve lacivert tasarım, DB üzerinden giriş ve kayıt, kullanıcı kodu, profil, bildirimler, rezervasyonlar, tekneye özel yemek planı ve paylaşımlı planlama içerir. Davetliler sadece yemek ekler ve kendi eklediklerini çıkarır; sepet ve ödeme yetkileri rezervasyon sahibindedir.
 
@@ -7,9 +7,10 @@ Expo / React Native uygulaması; turkuaz ve lacivert tasarım, DB üzerinden gir
 ## Telefonda açma
 
 1. Telefon ve Mac aynı Wi-Fi ağında olmalı. Telefonda SDK 58 uyumlu Expo Go kullanın.
-2. Varsayılan API: `http://api.geltatil.com`. Yerel API için `EXPO_PUBLIC_API_URL` değerini değiştirin.
+2. API projesinde `BOATVACATION_BIND=0.0.0.0 bash scripts/start-local.sh` çalıştırın.
 3. Bu klasörde `npm ci` ardından `bash scripts/start-mobile.sh` çalıştırın. QR kodunu okutun.
 
+Demo misafir: `guest@boatvacation.local` / `12345678`.
 
 API portu 5100, Expo portu 8081. Ağ adresini `BOATVACATION_LAN_IP`, farklı API’yi `EXPO_PUBLIC_API_URL` ile belirleyebilirsiniz. API ve Expo sunucuları açık kalmalıdır. `npm run web` tarayıcı önizlemesini açar; API CORS listesine bu önizlemenin origin adresini ekleyin.
 

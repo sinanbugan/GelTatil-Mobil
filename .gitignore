@@ -19,3 +19,6 @@ outputs/
 *.keystore
 *.mobileprovision
 credentials.json
+
+# Generated mobile previews
+dist-management*/

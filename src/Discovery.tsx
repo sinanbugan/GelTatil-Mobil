@@ -7,7 +7,7 @@ import { Button, Card, Message, colors, ui } from './ui';
 
 const hero = require('../assets/aegean-bay.jpg');
 
-function DateField({ label, value, minimum, change, t, disabled }: {
+export function DateField({ label, value, minimum, change, t, disabled }: {
   label:string; value:string; minimum:string; change:(date:string)=>void; t:Translate; disabled:boolean;
 }) {
   const [open,setOpen]=useState(false);
