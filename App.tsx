@@ -1,3 +1,5 @@
+import {EmailVerification} from './src/EmailVerification';
+import {isSession,requireSession,registrationChallenge as parseRegistrationChallenge,readPendingVerification,registrationTimeout,type PendingVerification} from './src/authFlow';
 import {BoatDetails} from './src/BoatDetails';
 import {filterParams} from './src/BoatFilters';
 import * as SecureStore from 'expo-secure-store';
@@ -18,10 +20,10 @@ import { Button, Card, Field, Loading, Message, ui } from './src/ui';
 declare const process: { env: { EXPO_PUBLIC_API_URL?: string } };
 
 const configuredOrigin = (process.env.EXPO_PUBLIC_API_URL ||
-  'http://api.geltatil.com').replace(/\/+$/, '');
+  'https://api.geltatil.com').replace(/\/+$/, '');
 const browserHost=(globalThis as {location?:{hostname:string}}).location?.hostname;
 const apiOrigin=Platform.OS==='web'&&browserHost&&/^http:\/\/(localhost|127\.|192\.168\.|10\.)/.test(configuredOrigin)?configuredOrigin.replace(/^(http:\/\/)[^:/]+/,'$1'+browserHost):configuredOrigin;
-type Screen = 'boatDetail'|'home'|'filters'|'results'|'signin'|'review'|'trips'|'plans'|'plan'|'account'|'notifications'|'fleet'|'admin'|'incoming'|'customerReservation';
+type Screen = 'boatDetail'|'home'|'filters'|'results'|'signin'|'verifyEmail'|'review'|'trips'|'plans'|'plan'|'account'|'notifications'|'fleet'|'admin'|'incoming'|'customerReservation';
 const initialSearch: Search = { location:'', start:'', end:'', guests:2 };
 
 function MobileApp() {
@@ -49,6 +51,18 @@ function MobileApp() {
   const [recipes,setRecipes]=useState<Recipe[]>([]);
   const [details,setDetails]=useState<PlanDetails|null>(null);
   const [register,setRegister]=useState(false);
+  const [registrationChallenge,setRegistrationChallenge]=useState<PendingVerification|null>(null);
+  async function storePending(next:PendingVerification|null){
+    const key='geltatil-email-verification';
+    if(Platform.OS==='web'){if(next)sessionStorage.setItem(key,JSON.stringify(next));else sessionStorage.removeItem(key);}
+    else if(next)await SecureStore.setItemAsync(key,JSON.stringify(next));else await SecureStore.deleteItemAsync(key);
+  }
+  function clearRegistration(){setRegistrationChallenge(null);void storePending(null).catch(()=>{});}
+  function rememberRegistration(result:unknown){
+    const pending=parseRegistrationChallenge(result,t);setRegistrationChallenge(pending);setScreen('verifyEmail');
+    void storePending(pending).catch(()=>setNotice(t('Kod ekranı bu cihazda saklanamadı.','Could not save the verification step on this device.')));
+  }
+
   const [name,setName]=useState('');
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
@@ -64,7 +78,8 @@ function MobileApp() {
     else await SecureStore.deleteItemAsync('boatvacation-mobile');
   }
 
-  function updateSession(next:Session|null) {
+  function updateSession(value:unknown) {
+    const next=value===null?null:requireSession(value,t);
     currentSession.current=next;setSession(next);void storeSession(next).catch(()=>setNotice(t('Oturum bu cihazda saklanamadı.','Session could not be saved on this device.')));
     if(!next){setBookings([]);setPlans([]);setDetails(null);setProfile(null);setNotifications({items:[],unreadCount:0});setCartCount(0);setFleet([]);setManagedUsers([]);}
   }
@@ -73,7 +88,7 @@ function MobileApp() {
   const api:Api=async<T,>(path:string,method='GET',body?:unknown):Promise<T>=>{
     async function send(route:string, verb:string, data?:unknown, token?:string) {
       const controller=new AbortController();
-      const timeout=setTimeout(()=>controller.abort(),12_000);
+      const timeout=setTimeout(()=>controller.abort(),registrationTimeout(route,verb));
       try{
         return await fetch(apiOrigin+'/api'+route,{
           method:verb,signal:controller.signal,credentials:'include',
@@ -91,7 +106,7 @@ function MobileApp() {
       if(!refreshing.current){refreshing.current=(async()=>{
         const refreshed=await send('/auth/refresh','POST',{refreshToken:active.refreshToken});
         if(!refreshed.ok){updateSession(null);setScreen('signin');throw Error(t('Oturumun sona erdi.','Your session expired.'));}
-        const next:Session=await refreshed.json();updateSession(next);return next;
+        const next=requireSession(await refreshed.json(),t);updateSession(next);return next;
       })().finally(()=>{refreshing.current=null;});}
       const next=await refreshing.current;
       response=await send(path,method,body,next.accessToken);
@@ -148,17 +163,24 @@ function MobileApp() {
   }
 
   useEffect(()=>{void run(async()=>{
-    await refreshLocations();rememberBoats(await api<Boat[]>('/boats'));setFeatured(await api<FeaturedBoat[]>('/boats/featured'));
-    try {
+    try{
       const raw=Platform.OS==='web'?sessionStorage.getItem('boatvacation-mobile'):await SecureStore.getItemAsync('boatvacation-mobile');
-      if(raw){const saved=JSON.parse(raw) as Session;updateSession(saved);if(['BoatOwner','SuperAdmin'].includes(saved.user.role)){navigate('incoming');await refreshManagement();}else await refreshTrips();}
+      const saved:unknown=raw?JSON.parse(raw):null;
+      if(isSession(saved)){updateSession(saved);clearRegistration();}else if(raw)updateSession(null);
     }catch{updateSession(null);}
+    if(!currentSession.current){
+      try{const raw=Platform.OS==='web'?sessionStorage.getItem('geltatil-email-verification'):await SecureStore.getItemAsync('geltatil-email-verification');const pending=readPendingVerification(raw);if(pending){setRegistrationChallenge(pending);setEmail(pending.email);setScreen('verifyEmail');}else if(raw)clearRegistration();}catch{clearRegistration();}
+    }
+    await refreshLocations();rememberBoats(await api<Boat[]>('/boats'));setFeatured(await api<FeaturedBoat[]>('/boats/featured'));
+    const saved=currentSession.current;
+    if(saved){if(['BoatOwner','SuperAdmin'].includes(saved.user.role)){navigate('incoming');await refreshManagement();}else await refreshTrips();}
   });},[]);
   useEffect(()=>{scroll.current?.scrollTo({y:0,animated:false});},[screen]);
   useEffect(()=>{
     const back=BackHandler.addEventListener('hardwareBackPress',()=>{
       if(busy)return true;
       switch(screen){
+        case 'verifyEmail':setRegister(false);setScreen('signin');break;
         case 'signin':case 'review':setReservation(null);setScreen(reservation&&detailBoat?'boatDetail':reservation?'results':'home');break;
         case 'boatDetail':setScreen(detailBack);break;
         case 'filters':setScreen('results');break;
@@ -185,11 +207,16 @@ function MobileApp() {
   function startReservation(boat:Boat) {
     setReservation(boat);setRegister(false);navigate(session?'review':'signin');
   }
+  async function completeSignIn(value:unknown){
+    const next=requireSession(value,t);updateSession(next);setProfile(next.user);clearRegistration();setPassword('');setConfirm('');
+    if(['BoatOwner','SuperAdmin'].includes(next.user.role)){setReservation(null);navigate('incoming');await refreshManagement();}
+    else{navigate(reservation?'review':'home');await refreshTrips();}
+  }
   function signIn() {
     void run(async()=>{
       if(register&&(password.length<8||password!==confirm))throw Error(t('Şifre en az 8 karakter olmalı ve tekrarıyla eşleşmeli.','Use at least 8 characters and matching passwords.'));
-      const next=await api<Session>('/auth/'+(register?'register':'login'),'POST',{email:email.trim(),password,name:name.trim(),role});
-      updateSession(next);setProfile(next.user);setPassword('');setConfirm('');if(['BoatOwner','SuperAdmin'].includes(next.user.role)){setReservation(null);navigate('incoming');await refreshManagement();}else{await refreshTrips();navigate(reservation?'review':'home');}
+      if(register){const challenge=await api<{challengeId:string;email:string;resendAfter:number}>('/auth/register','POST',{email:email.trim(),password,name:name.trim(),role});rememberRegistration(challenge);setPassword('');setConfirm('');return;}
+      await completeSignIn(await api<Session>('/auth/login','POST',{email:email.trim(),password}));
     });
   }
   function reserve() {
@@ -280,7 +307,7 @@ function MobileApp() {
       <View style={[ui.row,{justifyContent:'flex-end',gap:5,flexWrap:'nowrap'}]}>
         {session?<>{!manager&&<Button compact label={'🔔'+(notifications.unreadCount?' '+notifications.unreadCount:'')} kind="secondary" disabled={busy} onPress={()=>menuNavigate('notifications')}/>}
 
-        <Text style={[ui.label,{color:'#007f83'}]}>{profile?.code||session.user.code}</Text></>:<Button compact label={t('Giriş / Üye ol','Sign in / Sign up')} kind="secondary" onPress={()=>{setRegister(false);navigate('signin');}}/>}
+        <Text style={[ui.label,{color:'#007f83'}]}>{profile?.code||session.user.code}</Text></>:<Button compact label={t('Giriş / Üye ol','Sign in / Sign up')} kind="secondary" onPress={()=>{setRegister(false);navigate(registrationChallenge?'verifyEmail':'signin');}}/>}
       </View>
     </View>
     <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={()=>setMenuOpen(false)}>
@@ -308,16 +335,19 @@ function MobileApp() {
         </>}
         {screen==='results'&&<Results api={api} onFilter={filters=>search({...query,filters})} boats={boats} query={query} english={english} t={t} onEdit={()=>navigate('filters')} onReserve={openBoat}/>}
         {screen==='boatDetail'&&detailBoat&&<BoatDetails key={detailBoat.id} boat={detailBoat} api={api} english={english} t={t} back={()=>navigate(detailBack)} reserve={next=>{setQuery(next);startReservation(detailBoat);}}/>}
+        {screen==='verifyEmail'&&registrationChallenge&&<EmailVerification key={registrationChallenge.challengeId+':'+registrationChallenge.resendAt} pending={registrationChallenge} busy={busy} t={t} verify={code=>void run(async()=>{const next=await api<unknown>('/auth/register/verify','POST',{challengeId:registrationChallenge.challengeId,code});await completeSignIn(next);setNotice(t('E-postan doğrulandı. Hoş geldin!','Email verified. Welcome!'));})} resend={()=>void run(async()=>{rememberRegistration(await api('/auth/register/resend','POST',{challengeId:registrationChallenge.challengeId}));setNotice(t('Yeni kod gönderildi.','A new code was sent.'));})} edit={()=>{clearRegistration();setRegister(true);setPassword('');setConfirm('');navigate('signin');}}/>}
         {screen==='signin'&&<Card>
+          {registrationChallenge&&<Button kind="secondary" label={t('E-posta doğrulamaya devam et','Continue email verification')} disabled={busy} onPress={()=>navigate('verifyEmail')}/>}
+          <Text style={ui.muted}>GelTatil 1.1.7</Text>
           <Text style={ui.heading}>{register?t('Üye ol','Sign up'):t('Giriş yap','Sign in')}</Text>
           {reservation&&<Text style={ui.muted}>{t('Tekne ve tarih seçimin korunacak.','Your boat and dates will be kept.')}</Text>}
           {register&&<Field label={t('Ad soyad','Full name')} value={name} onChangeText={setName} autoComplete="name"/>}
           <Field label={t('E-posta','Email')} value={email} onChangeText={setEmail} keyboardType="email-address" autoComplete="email" autoCapitalize="none"/>
           <Field label={t('Şifre','Password')} value={password} onChangeText={setPassword} secureTextEntry autoComplete={register?'new-password':'current-password'}/>
           {register&&<><Field label={t('Şifre tekrar','Confirm password')} value={confirm} onChangeText={setConfirm} secureTextEntry/><View style={ui.row}><Button label={t('Misafir','Guest')} kind={role==='Guest'?'primary':'secondary'} onPress={()=>setRole('Guest')}/><Button label={t('Tekne sahibi','Boat owner')} kind={role==='BoatOwner'?'primary':'secondary'} onPress={()=>setRole('BoatOwner')}/></View></>}
-          <GoogleLogin api={api} run={run} role={register?role:'Guest'} t={t} success={next=>{updateSession(next);setProfile(next.user);if(['BoatOwner','SuperAdmin'].includes(next.user.role)){setReservation(null);navigate('incoming');void refreshManagement().catch(e=>setError(e.message));}else{navigate(reservation?'review':'home');void refreshTrips().catch(()=>{});}}}/>
-          <Button label={register?t('Kayıt ol','Register'):t('Giriş yap','Sign in')} disabled={busy||!email.trim()||!password||(register&&!name.trim())} onPress={signIn}/>
-          <Button kind="text" label={register?t('Zaten hesabım var','I already have an account'):t('Yeni hesap oluştur','Create an account')} disabled={busy} onPress={()=>setRegister(value=>!value)}/>
+          <GoogleLogin api={api} run={run} role={register?role:'Guest'} t={t} success={next=>{void completeSignIn(next).catch(e=>setError(e.message));}}/>
+          <Button label={register?t('Doğrulama kodu gönder','Send verification code'):t('Giriş yap','Sign in')} disabled={busy||!email.trim()||!password||(register&&!name.trim())} onPress={signIn}/>
+          <Button kind="text" label={register?t('Zaten hesabım var','I already have an account'):t('Yeni hesap oluştur','Create an account')} disabled={busy} onPress={()=>{setRegister(value=>!value);clearRegistration();}}/>
           <Button kind="text" label={t('Geri dön','Go back')} disabled={busy} onPress={()=>{navigate(reservation&&detailBoat?'boatDetail':reservation?'results':'home');setReservation(null);}}/>
         </Card>}
         {screen==='review'&&reservation&&session&&<Card>
@@ -345,7 +375,7 @@ function MobileApp() {
         </>}
         {session&&screen==='plan'&&details&&<Planner onNavigate={()=>scroll.current?.scrollTo({y:0,animated:false})} key={details.plan.id} details={details} recipes={recipes} english={english} busy={busy} t={t} api={api}
           userId={session.user.id} cartRequest={cartRequest} onCount={setCartCount} run={run} reload={()=>loadPlan(details.plan.id,details.booking)} close={()=>navigate('trips')}/>}
-        {session&&screen==='account'&&profile&&<Account onProfile={setProfile} profile={profile} api={api} run={run} busy={busy} t={t}/>}
+        {session&&screen==='account'&&profile&&<Account onDeleted={()=>{updateSession(null);setMenuOpen(false);setScreen('home');setNotice(t('Hesabın ve giriş bilgilerin silindi.','Your account and sign-in details have been deleted.'));}} onProfile={setProfile} profile={profile} api={api} run={run} busy={busy} t={t}/>}
         {manager&&screen==='fleet'&&<ManagerFleet boats={fleet} recipes={recipes} api={api} refresh={refreshManagement} busy={busy} t={t}/>}
         {manager&&screen==='incoming'&&<ManagerBookings api={api} boats={fleet} t={t}/>}
         {manager&&screen==='customerReservation'&&<ManagerReservation api={api} boats={fleet} t={t}/>}
@@ -354,7 +384,7 @@ function MobileApp() {
         <Text style={ui.muted}>{t('GelTatil · Demo rezervasyon ve market','GelTatil · Demo reservations and groceries')}</Text>
       </ScrollView>
     </KeyboardAvoidingView>
-    <View style={navigationStyles.bar}>
+    {screen!=='verifyEmail'&&<View style={navigationStyles.bar}>
       {(manager?[
         {key:'incoming',icon:'▤',label:'Gelen Rezervasyonlar',action:()=>menuNavigate('incoming'),active:screen==='incoming'},
         {key:'fleet',icon:'⚓',label:'Tekne Yönetimi',action:()=>menuNavigate('fleet'),active:screen==='fleet'},
@@ -366,7 +396,7 @@ function MobileApp() {
         {key:'cart',icon:'🛒',label:t('Sepet','Cart')+(cartCount?' · '+cartCount:''),action:()=>session?void globalCart():navigate('signin'),active:false},
         {key:'account',icon:'♙',label:session?t('Hesabım','Account'):t('Giriş yap','Sign in'),action:()=>session?setMenuOpen(true):navigate('signin'),active:['account','fleet','admin','signin'].includes(screen)}
       ]).map(item=><Pressable key={item.key} accessibilityRole="tab" accessibilityState={{selected:item.active,disabled:busy}} aria-selected={item.active} accessibilityLabel={item.label} disabled={busy} onPress={item.action} style={[navigationStyles.item,busy&&{opacity:.5}]}><View style={[navigationStyles.iconBox,item.active&&navigationStyles.activeIcon]}><Text style={[navigationStyles.icon,item.active&&navigationStyles.activeText]}>{item.icon}</Text></View><Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.3} style={[navigationStyles.label,item.active&&navigationStyles.activeText]}>{manager?({incoming:'Gelen\nrezervasyon',fleet:'Tekne\nyönetimi',customerReservation:'Rezervasyon\noluştur',account:'Hesabım'} as Record<string,string>)[item.key]:item.label}</Text></Pressable>)}
-    </View>
+    </View>}
   </SafeAreaView>;
 }
 

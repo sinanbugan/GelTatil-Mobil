@@ -21,7 +21,7 @@ if [[ ! "$metro_port" =~ ^[1-9][0-9]{0,4}$ || "$metro_port" -gt 65535 ]]; then
   exit 1
 fi
 
-export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-http://api.geltatil.com}"
+export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-https://api.geltatil.com}"
 export REACT_NATIVE_PACKAGER_HOSTNAME="$lan_ip"
 export EXPO_NO_TELEMETRY=1
 export __UNSAFE_EXPO_HOME_DIRECTORY="${__UNSAFE_EXPO_HOME_DIRECTORY:-$PWD/.local/expo}"

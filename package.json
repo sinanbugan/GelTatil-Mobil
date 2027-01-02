@@ -1,6 +1,6 @@
 {
   "name": "boatvacation-mobile",
-  "version": "1.1.4",
+  "version": "1.1.7",
   "private": true,
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
@@ -11,7 +11,8 @@
     "bundle": "expo export --platform ios --platform android --platform web",
     "web": "expo start --web --port 8081",
     "build:android": "npx eas-cli@latest build --platform android --profile preview",
-    "build:ios": "npx eas-cli@latest build --platform ios --profile preview"
+    "build:ios": "npx eas-cli@latest build --platform ios --profile preview",
+    "test:auth": "node --test tests/authFlow.test.mjs"
   },
   "dependencies": {
     "@react-native-community/datetimepicker": "^9.2.1",

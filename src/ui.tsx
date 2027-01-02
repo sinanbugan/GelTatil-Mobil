@@ -23,11 +23,11 @@ export const ui = StyleSheet.create({
   divider:{borderTopWidth:1,borderColor:colors.line,paddingTop:10}
 });
 export function Button({ label, onPress, disabled = false, compact = false, kind = 'primary' }: {
-  label: string; onPress: () => void; disabled?: boolean; compact?: boolean; kind?: 'primary'|'secondary'|'text';
+  label: string; onPress: () => void; disabled?: boolean; compact?: boolean; kind?: 'primary'|'secondary'|'text'|'danger';
 }) {
   return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
-    style={({pressed})=>[ui.button,compact&&{paddingHorizontal:9},kind==='secondary'&&ui.secondary,kind==='text'&&ui.textButton,(disabled||pressed)&&ui.disabled]}>
-    <Text style={[ui.buttonText,kind!=='primary'&&ui.secondaryText]}>{label}</Text>
+    style={({pressed})=>[ui.button,compact&&{paddingHorizontal:9},kind==='secondary'&&ui.secondary,kind==='danger'&&{backgroundColor:'#a52d42'},kind==='text'&&ui.textButton,(disabled||pressed)&&ui.disabled]}>
+    <Text style={[ui.buttonText,kind!=='primary'&&kind!=='danger'&&ui.secondaryText]}>{label}</Text>
   </Pressable>;
 }
 export function Field({ label, ...props }: TextInputProps & { label: string }) {

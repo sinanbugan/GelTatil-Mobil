@@ -2,34 +2,25 @@
   "expo": {
     "name": "GelTatil",
     "slug": "boatvacation",
-    "version": "1.1.4",
+    "version": "1.1.7",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.boatvacation.app",
       "infoPlist": {
-        "NSAppTransportSecurity": {
-          "NSExceptionDomains": {
-            "api.geltatil.com": {
-              "NSIncludesSubdomains": false,
-              "NSExceptionAllowsInsecureHTTPLoads": true
-            }
-          }
-        },
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "2"
+      "buildNumber": "5"
     },
     "android": {
       "package": "com.boatvacation.app",
-      "versionCode": 5
+      "versionCode": 8
     },
     "scheme": "boatvacation",
     "plugins": [
       "expo-secure-store",
-      "expo-web-browser",
-      "./plugins/withProductionHttp"
+      "expo-web-browser"
     ],
     "web": {
       "bundler": "metro",

@@ -7,7 +7,7 @@
     "preview": {
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://api.geltatil.com"
+        "EXPO_PUBLIC_API_URL": "https://api.geltatil.com"
       },
       "android": {
         "buildType": "apk"
@@ -15,7 +15,7 @@
     },
     "production": {
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://api.geltatil.com"
+        "EXPO_PUBLIC_API_URL": "https://api.geltatil.com"
       },
       "android": {
         "buildType": "app-bundle"
@@ -25,6 +25,13 @@
       "extends": "preview",
       "ios": {
         "simulator": true
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6852838952"
       }
     }
   }
